@@ -14,3 +14,11 @@ spring:
       hibernate:
         jdbc:
           time_zone: UTC
+
+app:
+  security:
+    jwt:
+      issuer: go-ecommerce-test
+      secret: test-only-go-ecommerce-jwt-signing-secret-key-at-least-32-bytes
+      access-token-ttl: 15m
+      refresh-token-ttl: 7d

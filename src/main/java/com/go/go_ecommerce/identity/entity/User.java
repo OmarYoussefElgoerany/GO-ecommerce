@@ -54,6 +54,10 @@ public class User extends AuditableEntity {
     private String lastName;
 
     @Enumerated(EnumType.STRING)
+    @Column(name = "role", nullable = false)
+    private UserRole role = UserRole.CUSTOMER;
+
+    @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false)
     private UserStatus status = UserStatus.PENDING_VERIFICATION;
 
@@ -73,18 +77,25 @@ public class User extends AuditableEntity {
             String passwordHash,
             String firstName,
             String lastName,
+            UserRole role,
             UserStatus status) {
         this.email = email;
         this.phone = phone;
         this.passwordHash = passwordHash;
         this.firstName = firstName;
         this.lastName = lastName;
+        this.role = role != null ? role : UserRole.CUSTOMER;
         this.status = status != null ? status : UserStatus.PENDING_VERIFICATION;
     }
 
     public void changeEmail(String newEmail) {
         this.email = newEmail;
         this.emailVerifiedAt = null;
+    }
+
+    public void changePhone(String newPhone) {
+        this.phone = newPhone;
+        this.phoneVerifiedAt = null;
     }
 
     public void changePasswordHash(String newPasswordHash) {
@@ -108,6 +119,10 @@ public class User extends AuditableEntity {
 
     public void changeStatus(UserStatus newStatus) {
         this.status = newStatus;
+    }
+
+    public void changeRole(UserRole newRole) {
+        this.role = newRole;
     }
 
     @Override

@@ -72,8 +72,8 @@ class JpaEntitySchemaValidationTest {
     private EntityManager em;
 
     @Test
-    void validatesAll36EntitiesAgainstFlywaySchema() {
-        assertThat(em.getEntityManagerFactory().getMetamodel().getEntities()).hasSize(36);
+    void validatesAll37EntitiesAgainstFlywaySchema() {
+        assertThat(em.getEntityManagerFactory().getMetamodel().getEntities()).hasSize(37);
 
         List<OrderStatusTransition> transitions =
                 em.createQuery("SELECT t FROM OrderStatusTransition t", OrderStatusTransition.class)
