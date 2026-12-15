@@ -4,6 +4,7 @@ import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -76,6 +77,13 @@ public class SecurityConfig {
                         auth.requestMatchers("/swagger-ui.html", "/swagger-ui/**").permitAll();
                     }
                     auth.requestMatchers("/api/v1/auth/**").permitAll()
+                            .requestMatchers(
+                                    HttpMethod.GET,
+                                    "/api/v1/products",
+                                    "/api/v1/products/**",
+                                    "/api/v1/categories",
+                                    "/api/v1/categories/**")
+                            .permitAll()
                             .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                             .requestMatchers("/api/v1/**").authenticated()
                             .anyRequest().authenticated();

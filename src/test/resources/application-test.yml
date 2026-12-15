@@ -12,6 +12,7 @@ spring:
     open-in-view: false
     properties:
       hibernate:
+        generate_statistics: true
         jdbc:
           time_zone: UTC
 

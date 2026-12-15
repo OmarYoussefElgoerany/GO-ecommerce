@@ -14,8 +14,10 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
  * Centralized REST exception handler producing RFC 9457 {@link ProblemDetail} payloads.
@@ -55,6 +57,28 @@ public class GlobalExceptionHandler {
                 HttpStatus.BAD_REQUEST,
                 "Malformed JSON request body or invalid field value",
                 "malformed-request");
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ProblemDetail handleArgumentTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        ProblemDetail problem = createProblem(HttpStatus.BAD_REQUEST, "Validation failed", "validation-error");
+        problem.setProperty("errors", List.of(new FieldValidationError(ex.getName(), "Invalid value")));
+        return problem;
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ProblemDetail handleMissingParameter(MissingServletRequestParameterException ex) {
+        ProblemDetail problem = createProblem(HttpStatus.BAD_REQUEST, "Validation failed", "validation-error");
+        problem.setProperty(
+                "errors", List.of(new FieldValidationError(ex.getParameterName(), "Parameter is required")));
+        return problem;
+    }
+
+    @ExceptionHandler(BadRequestException.class)
+    public ProblemDetail handleBadRequest(BadRequestException ex) {
+        ProblemDetail problem = createProblem(HttpStatus.BAD_REQUEST, "Validation failed", "validation-error");
+        problem.setProperty("errors", List.of(new FieldValidationError(ex.getField(), ex.getMessage())));
+        return problem;
     }
 
     @ExceptionHandler(UnauthorizedException.class)
