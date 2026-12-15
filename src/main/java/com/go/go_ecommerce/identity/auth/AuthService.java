@@ -1,9 +1,7 @@
 package com.go.go_ecommerce.identity.auth;
 
-import com.go.go_ecommerce.identity.auth.dto.AuthTokensResponse;
+import com.go.go_ecommerce.identity.auth.dto.AuthResponse;
 import com.go.go_ecommerce.identity.auth.dto.LoginRequest;
-import com.go.go_ecommerce.identity.auth.dto.LogoutRequest;
-import com.go.go_ecommerce.identity.auth.dto.RefreshTokenRequest;
 import com.go.go_ecommerce.identity.auth.dto.RegisterRequest;
 import com.go.go_ecommerce.identity.entity.RefreshToken;
 import com.go.go_ecommerce.identity.entity.User;
@@ -39,7 +37,7 @@ public class AuthService {
     private final JwtService jwtService;
 
     @Transactional
-    public AuthTokensResponse register(RegisterRequest request) {
+    public AuthResult register(RegisterRequest request) {
         String normalizedEmail = normalizeEmail(request.email());
         if (userRepository.existsByEmail(normalizedEmail)) {
             throw new ConflictException("An account with this email already exists.");
@@ -65,7 +63,7 @@ public class AuthService {
     }
 
     @Transactional
-    public AuthTokensResponse login(LoginRequest request) {
+    public AuthResult login(LoginRequest request) {
         String normalizedEmail = normalizeEmail(request.email());
         User user = userRepository
                 .findByEmail(normalizedEmail)
@@ -85,9 +83,13 @@ public class AuthService {
     }
 
     @Transactional(noRollbackFor = UnauthorizedException.class)
-    public AuthTokensResponse refresh(RefreshTokenRequest request) {
+    public AuthResult refresh(String rawRefreshToken) {
+        if (rawRefreshToken == null || rawRefreshToken.isBlank()) {
+            throw new UnauthorizedException(INVALID_REFRESH_TOKEN_MESSAGE);
+        }
+
         Instant now = Instant.now();
-        String tokenHash = jwtService.hashRefreshToken(request.refreshToken().trim());
+        String tokenHash = jwtService.hashRefreshToken(rawRefreshToken.trim());
 
         RefreshToken existing = refreshTokenRepository
                 .findByTokenHashForUpdate(tokenHash)
@@ -125,17 +127,21 @@ public class AuthService {
         refreshTokenRepository.save(existing);
 
         String accessToken = jwtService.generateAccessToken(user);
-        return new AuthTokensResponse(
-                accessToken,
-                nextRawToken,
-                "Bearer",
-                jwtService.getAccessTokenTtlSeconds(),
-                UserProfileResponse.from(user));
+        return new AuthResult(
+                new AuthResponse(
+                        accessToken,
+                        "Bearer",
+                        jwtService.getAccessTokenTtlSeconds(),
+                        UserProfileResponse.from(user)),
+                nextRawToken);
     }
 
     @Transactional
-    public void logout(LogoutRequest request) {
-        String tokenHash = jwtService.hashRefreshToken(request.refreshToken().trim());
+    public void logout(String rawRefreshToken) {
+        if (rawRefreshToken == null || rawRefreshToken.isBlank()) {
+            return;
+        }
+        String tokenHash = jwtService.hashRefreshToken(rawRefreshToken.trim());
         refreshTokenRepository.findByTokenHash(tokenHash).ifPresent(token -> {
             if (!token.isRevoked()) {
                 token.revoke(Instant.now());
@@ -144,7 +150,7 @@ public class AuthService {
         });
     }
 
-    private AuthTokensResponse issueTokenPair(User user, UUID familyId) {
+    private AuthResult issueTokenPair(User user, UUID familyId) {
         Instant now = Instant.now();
         String rawRefreshToken = jwtService.generateRefreshTokenValue();
         String tokenHash = jwtService.hashRefreshToken(rawRefreshToken);
@@ -154,12 +160,13 @@ public class AuthService {
         refreshTokenRepository.save(refreshToken);
 
         String accessToken = jwtService.generateAccessToken(user);
-        return new AuthTokensResponse(
-                accessToken,
-                rawRefreshToken,
-                "Bearer",
-                jwtService.getAccessTokenTtlSeconds(),
-                UserProfileResponse.from(user));
+        return new AuthResult(
+                new AuthResponse(
+                        accessToken,
+                        "Bearer",
+                        jwtService.getAccessTokenTtlSeconds(),
+                        UserProfileResponse.from(user)),
+                rawRefreshToken);
     }
 
     private boolean isAccountBlocked(UserStatus status) {

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -16,6 +17,7 @@ import com.go.go_ecommerce.identity.repository.RefreshTokenRepository;
 import com.go.go_ecommerce.identity.repository.UserAddressRepository;
 import com.go.go_ecommerce.identity.repository.UserRepository;
 import com.go.go_ecommerce.identity.security.JwtService;
+import jakarta.servlet.http.Cookie;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,10 +26,12 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MvcResult;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 class AuthIntegrationTest extends BaseIntegrationTest {
+
+    private static final String REFRESH_COOKIE_NAME = "refresh_token";
+    private static final long TEST_REFRESH_MAX_AGE_SECONDS = 7L * 24 * 60 * 60;
 
     @Autowired
     private JsonMapper jsonMapper;
@@ -55,7 +59,7 @@ class AuthIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    void registersUserHashesRefreshTokenAndRejectsCaseInsensitiveDuplicateEmail() throws Exception {
+    void registersUserSetsHttpOnlyRefreshCookieHashesTokenAndRejectsDuplicateEmail() throws Exception {
         MvcResult result = mockMvc.perform(post("/api/v1/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -69,7 +73,7 @@ class AuthIntegrationTest extends BaseIntegrationTest {
                                 """))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.accessToken").isNotEmpty())
-                .andExpect(jsonPath("$.refreshToken").isNotEmpty())
+                .andExpect(jsonPath("$.refreshToken").doesNotExist())
                 .andExpect(jsonPath("$.tokenType").value("Bearer"))
                 .andExpect(jsonPath("$.user.email").value("salma.hassan@example.eg"))
                 .andExpect(jsonPath("$.user.phone").value("+201012345678"))
@@ -78,8 +82,8 @@ class AuthIntegrationTest extends BaseIntegrationTest {
                 .andExpect(jsonPath("$.user.passwordHash").doesNotExist())
                 .andReturn();
 
-        JsonNode body = jsonMapper.readTree(result.getResponse().getContentAsString());
-        String rawRefreshToken = body.get("refreshToken").asString();
+        String setCookie = result.getResponse().getHeader(HttpHeaders.SET_COOKIE);
+        String rawRefreshToken = assertActiveRefreshCookieAndExtractValue(setCookie);
 
         // Confirm only SHA-256 hash is stored in PostgreSQL, never the raw token
         List<RefreshToken> storedTokens = refreshTokenRepository.findAll();
@@ -127,7 +131,8 @@ class AuthIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    void logsInAuthenticatesProtectedEndpointAndRejectsInvalidCredentialsGenerically() throws Exception {
+    void logsInSetsRefreshCookieAuthenticatesProtectedEndpointAndRejectsInvalidCredentialsGenerically()
+            throws Exception {
         mockMvc.perform(post("/api/v1/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -170,7 +175,7 @@ class AuthIntegrationTest extends BaseIntegrationTest {
         assertThat(jsonMapper.readTree(wrongPassword.getResponse().getContentAsString()).get("detail").asString())
                 .isEqualTo(jsonMapper.readTree(unknownEmail.getResponse().getContentAsString()).get("detail").asString());
 
-        // Valid login -> 200 and JWT works on /api/v1/users/me
+        // Valid login -> 200, sets HttpOnly cookie, omits refreshToken from JSON, JWT works on /api/v1/users/me
         MvcResult loginResult = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -181,8 +186,11 @@ class AuthIntegrationTest extends BaseIntegrationTest {
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessToken").isNotEmpty())
+                .andExpect(jsonPath("$.refreshToken").doesNotExist())
                 .andExpect(jsonPath("$.user.lastLoginAt").isNotEmpty())
                 .andReturn();
+
+        assertActiveRefreshCookieAndExtractValue(loginResult.getResponse().getHeader(HttpHeaders.SET_COOKIE));
 
         String accessToken = jsonMapper.readTree(loginResult.getResponse().getContentAsString())
                 .get("accessToken")
@@ -196,7 +204,22 @@ class AuthIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    void rotatesRefreshTokenAndRevokesEntireFamilyOnReuse() throws Exception {
+    void rejectsRefreshWhenCookieIsMissingOrBlank() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/refresh"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.type").value("urn:go-ecommerce:error:unauthorized"))
+                .andExpect(jsonPath("$.timestamp").isNotEmpty());
+
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                        .cookie(new Cookie(REFRESH_COOKIE_NAME, "   ")))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.type").value("urn:go-ecommerce:error:unauthorized"));
+    }
+
+    @Test
+    void rotatesRefreshCookieAndRevokesEntireFamilyAndClearsCookieOnReuse() throws Exception {
         MvcResult registerResult = mockMvc.perform(post("/api/v1/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -210,47 +233,43 @@ class AuthIntegrationTest extends BaseIntegrationTest {
                 .andExpect(status().isCreated())
                 .andReturn();
 
-        String token1 = jsonMapper.readTree(registerResult.getResponse().getContentAsString())
-                .get("refreshToken")
-                .asString();
+        String token1 = assertActiveRefreshCookieAndExtractValue(
+                registerResult.getResponse().getHeader(HttpHeaders.SET_COOKIE));
 
-        // First rotation succeeds -> issues token2
+        // First rotation succeeds -> issues new Set-Cookie (token2) and new access token
         MvcResult refreshResult = mockMvc.perform(post("/api/v1/auth/refresh")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"refreshToken": "%s"}
-                                """.formatted(token1)))
+                        .cookie(new Cookie(REFRESH_COOKIE_NAME, token1)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessToken").isNotEmpty())
-                .andExpect(jsonPath("$.refreshToken").isNotEmpty())
+                .andExpect(jsonPath("$.refreshToken").doesNotExist())
                 .andReturn();
 
-        String token2 = jsonMapper.readTree(refreshResult.getResponse().getContentAsString())
-                .get("refreshToken")
-                .asString();
+        String token2 = assertActiveRefreshCookieAndExtractValue(
+                refreshResult.getResponse().getHeader(HttpHeaders.SET_COOKIE));
         assertThat(token2).isNotEqualTo(token1);
 
-        // Reusing already-rotated token1 fails with 401 AND revokes the whole family
-        mockMvc.perform(post("/api/v1/auth/refresh")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"refreshToken": "%s"}
-                                """.formatted(token1)))
+        // Reusing already-rotated token1 fails with 401 ProblemDetail, clears cookie, AND revokes the whole family
+        MvcResult replayResult = mockMvc.perform(post("/api/v1/auth/refresh")
+                        .cookie(new Cookie(REFRESH_COOKIE_NAME, token1)))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.status").value(401));
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.type").value("urn:go-ecommerce:error:unauthorized"))
+                .andReturn();
 
-        // Because the family was compromised and revoked, token2 must now also fail with 401
-        mockMvc.perform(post("/api/v1/auth/refresh")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"refreshToken": "%s"}
-                                """.formatted(token2)))
+        assertClearRefreshCookie(replayResult.getResponse().getHeader(HttpHeaders.SET_COOKIE));
+
+        // Because the family was compromised and revoked, token2 must now also fail with 401 and clear cookie
+        MvcResult revokedResult = mockMvc.perform(post("/api/v1/auth/refresh")
+                        .cookie(new Cookie(REFRESH_COOKIE_NAME, token2)))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.status").value(401));
+                .andExpect(jsonPath("$.status").value(401))
+                .andReturn();
+
+        assertClearRefreshCookie(revokedResult.getResponse().getHeader(HttpHeaders.SET_COOKIE));
     }
 
     @Test
-    void revokesRefreshTokenOnLogout() throws Exception {
+    void revokesRefreshTokenClearsCookieOnLogoutAndIsIdempotentWithoutCookie() throws Exception {
         MvcResult registerResult = mockMvc.perform(post("/api/v1/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -264,24 +283,82 @@ class AuthIntegrationTest extends BaseIntegrationTest {
                 .andExpect(status().isCreated())
                 .andReturn();
 
-        String refreshToken = jsonMapper.readTree(registerResult.getResponse().getContentAsString())
-                .get("refreshToken")
-                .asString();
+        String refreshToken = assertActiveRefreshCookieAndExtractValue(
+                registerResult.getResponse().getHeader(HttpHeaders.SET_COOKIE));
 
-        mockMvc.perform(post("/api/v1/auth/logout")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"refreshToken": "%s"}
-                                """.formatted(refreshToken)))
-                .andExpect(status().isNoContent());
+        MvcResult logoutResult = mockMvc.perform(post("/api/v1/auth/logout")
+                        .cookie(new Cookie(REFRESH_COOKIE_NAME, refreshToken)))
+                .andExpect(status().isNoContent())
+                .andReturn();
+
+        assertClearRefreshCookie(logoutResult.getResponse().getHeader(HttpHeaders.SET_COOKIE));
 
         mockMvc.perform(post("/api/v1/auth/refresh")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"refreshToken": "%s"}
-                                """.formatted(refreshToken)))
+                        .cookie(new Cookie(REFRESH_COOKIE_NAME, refreshToken)))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status").value(401));
+
+        // Logout with no cookie is idempotent and still clears the cookie
+        MvcResult idempotentLogout = mockMvc.perform(post("/api/v1/auth/logout"))
+                .andExpect(status().isNoContent())
+                .andReturn();
+
+        assertClearRefreshCookie(idempotentLogout.getResponse().getHeader(HttpHeaders.SET_COOKIE));
+    }
+
+    @Test
+    void enforcesOriginValidationAndCredentialedCorsOnCookieAuthEndpoints() throws Exception {
+        MvcResult registerResult = mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "email": "cors@example.eg",
+                                  "password": "StrongPassword123!",
+                                  "firstName": "Karim",
+                                  "lastName": "Adel"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        String refreshToken = assertActiveRefreshCookieAndExtractValue(
+                registerResult.getResponse().getHeader(HttpHeaders.SET_COOKIE));
+
+        // Disallowed Origin on /refresh -> 403 ProblemDetail without rotating the token
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                        .header(HttpHeaders.ORIGIN, "https://evil.example")
+                        .cookie(new Cookie(REFRESH_COOKIE_NAME, refreshToken)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.type").value("urn:go-ecommerce:error:access-denied"));
+
+        // Null Origin on /logout -> 403 ProblemDetail without revoking the token
+        mockMvc.perform(post("/api/v1/auth/logout")
+                        .header(HttpHeaders.ORIGIN, "null")
+                        .cookie(new Cookie(REFRESH_COOKIE_NAME, refreshToken)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.type").value("urn:go-ecommerce:error:access-denied"));
+
+        // Cross-site Sec-Fetch-Site without Origin -> 403 ProblemDetail
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                        .header("Sec-Fetch-Site", "cross-site")
+                        .cookie(new Cookie(REFRESH_COOKIE_NAME, refreshToken)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        // Allowed Origin from cors config -> 200 OK with explicit CORS headers and valid rotation
+        MvcResult allowedRefresh = mockMvc.perform(post("/api/v1/auth/refresh")
+                        .header(HttpHeaders.ORIGIN, "http://localhost:3000")
+                        .cookie(new Cookie(REFRESH_COOKIE_NAME, refreshToken)))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:3000"))
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true"))
+                .andExpect(jsonPath("$.accessToken").isNotEmpty())
+                .andReturn();
+
+        assertActiveRefreshCookieAndExtractValue(
+                allowedRefresh.getResponse().getHeader(HttpHeaders.SET_COOKIE));
     }
 
     @Test
@@ -336,5 +413,28 @@ class AuthIntegrationTest extends BaseIntegrationTest {
                 .andExpect(jsonPath("$.items.length()").value(2))
                 .andExpect(jsonPath("$.totalElements").value(2))
                 .andExpect(jsonPath("$.page").value(0));
+    }
+
+    private String assertActiveRefreshCookieAndExtractValue(String setCookieHeader) {
+        assertThat(setCookieHeader).isNotBlank();
+        assertThat(setCookieHeader).startsWith(REFRESH_COOKIE_NAME + "=");
+        assertThat(setCookieHeader).contains("HttpOnly");
+        assertThat(setCookieHeader).contains("Path=/api/v1/auth");
+        assertThat(setCookieHeader).contains("SameSite=Strict");
+        assertThat(setCookieHeader).contains("Max-Age=" + TEST_REFRESH_MAX_AGE_SECONDS);
+
+        String cookiePair = setCookieHeader.split(";", 2)[0];
+        String tokenValue = cookiePair.substring((REFRESH_COOKIE_NAME + "=").length());
+        assertThat(tokenValue).isNotBlank();
+        return tokenValue;
+    }
+
+    private void assertClearRefreshCookie(String setCookieHeader) {
+        assertThat(setCookieHeader).isNotBlank();
+        assertThat(setCookieHeader).startsWith(REFRESH_COOKIE_NAME + "=;");
+        assertThat(setCookieHeader).contains("HttpOnly");
+        assertThat(setCookieHeader).contains("Path=/api/v1/auth");
+        assertThat(setCookieHeader).contains("SameSite=Strict");
+        assertThat(setCookieHeader).contains("Max-Age=0");
     }
 }
