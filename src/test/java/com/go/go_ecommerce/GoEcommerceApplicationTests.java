@@ -13,7 +13,7 @@ class GoEcommerceApplicationTests extends BaseIntegrationTest {
 
     @Test
     void contextLoadsAndValidatesSchema() {
-        assertThat(flyway.info().applied()).hasSize(9);
+        assertThat(flyway.info().applied()).hasSize(10);
         assertThat(flyway.info().pending()).isEmpty();
         assertThat(em.getEntityManagerFactory().getMetamodel().getEntities()).hasSize(37);
     }
