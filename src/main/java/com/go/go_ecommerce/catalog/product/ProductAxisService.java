@@ -27,13 +27,12 @@ public class ProductAxisService {
     private final AttributeRepository attributeRepository;
     private final ProductAttributeRepository productAttributeRepository;
     private final VariantAttributeValueRepository variantAttributeValueRepository;
+    private final ProductMapper productMapper;
 
     @Transactional(readOnly = true)
     public List<ProductAxisResponse> listAxes(Long productId) {
         ensureProductExists(productId);
-        return productAttributeRepository.findAllWithAttributeByProductId(productId).stream()
-                .map(ProductAxisResponse::from)
-                .toList();
+        return productMapper.toAxisResponses(productAttributeRepository.findAllWithAttributeByProductId(productId));
     }
 
     @Transactional
@@ -51,7 +50,7 @@ public class ProductAxisService {
         }
         ProductAttribute pa = new ProductAttribute(product, attribute, request.position());
         pa = productAttributeRepository.saveAndFlush(pa);
-        return ProductAxisResponse.from(pa);
+        return productMapper.toAxisResponse(pa);
     }
 
     @Transactional
@@ -62,7 +61,7 @@ public class ProductAxisService {
                         "Product attribute", productId + "/" + attributeId));
         pa.setPosition(request.position());
         pa = productAttributeRepository.saveAndFlush(pa);
-        return ProductAxisResponse.from(pa);
+        return productMapper.toAxisResponse(pa);
     }
 
     @Transactional

@@ -33,16 +33,17 @@ public class AttributeService {
     private final AttributeValueRepository attributeValueRepository;
     private final ProductAttributeRepository productAttributeRepository;
     private final VariantAttributeValueRepository variantAttributeValueRepository;
+    private final AttributeMapper attributeMapper;
 
     @Transactional(readOnly = true)
     public PageResponse<AttributeResponse> listAttributes(Pageable pageable) {
         Pageable validated = CatalogConstraints.validatePageable(pageable, SORTABLE);
-        return PageResponse.from(attributeRepository.findAll(validated).map(AttributeResponse::from));
+        return PageResponse.from(attributeRepository.findAll(validated).map(attributeMapper::toResponse));
     }
 
     @Transactional(readOnly = true)
     public AttributeResponse getAttribute(Long attributeId) {
-        return AttributeResponse.from(findAttribute(attributeId));
+        return attributeMapper.toResponse(findAttribute(attributeId));
     }
 
     @Transactional
@@ -53,7 +54,7 @@ public class AttributeService {
         }
         Attribute attribute = new Attribute(
                 code, request.name().trim(), CatalogConstraints.trimToNull(request.nameAr()), request.position());
-        return AttributeResponse.from(attributeRepository.saveAndFlush(attribute));
+        return attributeMapper.toResponse(attributeRepository.saveAndFlush(attribute));
     }
 
     @Transactional
@@ -62,7 +63,7 @@ public class AttributeService {
         attribute.setName(request.name().trim());
         attribute.setNameAr(CatalogConstraints.trimToNull(request.nameAr()));
         attribute.setPosition(request.position() != null ? request.position() : 0);
-        return AttributeResponse.from(attributeRepository.saveAndFlush(attribute));
+        return attributeMapper.toResponse(attributeRepository.saveAndFlush(attribute));
     }
 
     @Transactional
@@ -81,9 +82,8 @@ public class AttributeService {
     @Transactional(readOnly = true)
     public List<AttributeValueResponse> listValues(Long attributeId) {
         findAttribute(attributeId);
-        return attributeValueRepository.findAllByAttributeIdOrderByPositionAscIdAsc(attributeId).stream()
-                .map(AttributeValueResponse::from)
-                .toList();
+        return attributeMapper.toValueResponses(
+                attributeValueRepository.findAllByAttributeIdOrderByPositionAscIdAsc(attributeId));
     }
 
     @Transactional
@@ -99,7 +99,7 @@ public class AttributeService {
                 request.label().trim(),
                 CatalogConstraints.trimToNull(request.labelAr()),
                 request.position());
-        return AttributeValueResponse.from(attributeValueRepository.saveAndFlush(value));
+        return attributeMapper.toValueResponse(attributeValueRepository.saveAndFlush(value));
     }
 
     @Transactional
@@ -108,7 +108,7 @@ public class AttributeService {
         value.setLabel(request.label().trim());
         value.setLabelAr(CatalogConstraints.trimToNull(request.labelAr()));
         value.setPosition(request.position() != null ? request.position() : 0);
-        return AttributeValueResponse.from(attributeValueRepository.saveAndFlush(value));
+        return attributeMapper.toValueResponse(attributeValueRepository.saveAndFlush(value));
     }
 
     @Transactional

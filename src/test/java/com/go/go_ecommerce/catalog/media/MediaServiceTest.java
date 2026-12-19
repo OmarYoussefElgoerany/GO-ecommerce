@@ -12,8 +12,10 @@ import com.go.go_ecommerce.shared.exception.BusinessRuleException;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mapstruct.factory.Mappers;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -28,6 +30,9 @@ class MediaServiceTest {
 
     @Mock
     private ProductMediaRepository productMediaRepository;
+
+    @Spy
+    private MediaMapper mediaMapper = Mappers.getMapper(MediaMapper.class);
 
     @InjectMocks
     private MediaService mediaService;

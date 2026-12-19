@@ -25,16 +25,17 @@ public class CategoryService {
     private static final Set<String> SORTABLE = Set.of("id", "name", "slug", "position", "createdAt");
 
     private final CategoryRepository categoryRepository;
+    private final CategoryMapper categoryMapper;
 
     @Transactional(readOnly = true)
     public PageResponse<CategoryResponse> listCategories(Pageable pageable) {
         Pageable validated = CatalogConstraints.validatePageable(pageable, SORTABLE);
-        return PageResponse.from(categoryRepository.findAll(validated).map(CategoryResponse::from));
+        return PageResponse.from(categoryRepository.findAll(validated).map(categoryMapper::toResponse));
     }
 
     @Transactional(readOnly = true)
     public CategoryResponse getCategory(Long id) {
-        return CategoryResponse.from(findCategory(id));
+        return categoryMapper.toResponse(findCategory(id));
     }
 
     @Transactional
@@ -54,7 +55,7 @@ public class CategoryService {
                 .position(request.position())
                 .active(request.isActive())
                 .build();
-        return CategoryResponse.from(categoryRepository.saveAndFlush(category));
+        return categoryMapper.toResponse(categoryRepository.saveAndFlush(category));
     }
 
     @Transactional
@@ -83,7 +84,7 @@ public class CategoryService {
         category.setDescription(CatalogConstraints.trimToNull(request.description()));
         category.setPosition(request.position() != null ? request.position() : 0);
         category.setActive(request.isActive());
-        return CategoryResponse.from(categoryRepository.saveAndFlush(category));
+        return categoryMapper.toResponse(categoryRepository.saveAndFlush(category));
     }
 
     @Transactional
@@ -98,9 +99,7 @@ public class CategoryService {
 
     @Transactional(readOnly = true)
     public List<PublicCategoryResponse> listVisibleCategories() {
-        return categoryRepository.findVisibleTree().stream()
-                .map(PublicCategoryResponse::from)
-                .toList();
+        return categoryMapper.toPublicResponses(categoryRepository.findVisibleTree());
     }
 
     @Transactional(readOnly = true)
@@ -110,11 +109,9 @@ public class CategoryService {
                 .filter(Category::isActive)
                 .filter(c -> !categoryRepository.findVisibleSubtreeIds(c.getId()).isEmpty())
                 .orElseThrow(() -> new ResourceNotFoundException("Category", slug));
-        List<PublicCategoryResponse> children =
-                categoryRepository.findAllByParentIdAndActiveTrueOrderByPositionAscIdAsc(category.getId()).stream()
-                        .map(PublicCategoryResponse::from)
-                        .toList();
-        return new PublicCategoryDetailResponse(PublicCategoryResponse.from(category), children);
+        List<Category> children =
+                categoryRepository.findAllByParentIdAndActiveTrueOrderByPositionAscIdAsc(category.getId());
+        return categoryMapper.toPublicDetailResponse(category, children);
     }
 
     private Category findCategory(Long id) {

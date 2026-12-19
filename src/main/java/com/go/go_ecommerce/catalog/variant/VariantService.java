@@ -25,6 +25,7 @@ public class VariantService {
     private final ProductRepository productRepository;
     private final ProductVariantRepository productVariantRepository;
     private final VariantAttributeValueRepository variantAttributeValueRepository;
+    private final VariantMapper variantMapper;
 
     @Transactional(readOnly = true)
     public List<VariantResponse> listVariants(Long productId) {
@@ -38,7 +39,7 @@ public class VariantService {
                 variantAttributeValueRepository.findAllWithValuesByVariantIdIn(ids).stream()
                         .collect(Collectors.groupingBy(vav -> vav.getVariant().getId()));
         return variants.stream()
-                .map(v -> VariantResponse.from(v, optionsByVariant.get(v.getId())))
+                .map(v -> variantMapper.toResponse(v, optionsByVariant.get(v.getId())))
                 .toList();
     }
 
@@ -47,7 +48,7 @@ public class VariantService {
         ProductVariant variant = findVariant(productId, variantId);
         List<VariantAttributeValue> options =
                 variantAttributeValueRepository.findAllWithValuesByVariantIdIn(List.of(variantId));
-        return VariantResponse.from(variant, options);
+        return variantMapper.toResponse(variant, options);
     }
 
     @Transactional
@@ -76,7 +77,7 @@ public class VariantService {
                 .active(request.isActive())
                 .build();
         variant = productVariantRepository.saveAndFlush(variant);
-        return VariantResponse.from(variant, List.of());
+        return variantMapper.toResponse(variant, List.of());
     }
 
     @Transactional
@@ -104,7 +105,7 @@ public class VariantService {
         variant = productVariantRepository.saveAndFlush(variant);
         List<VariantAttributeValue> options =
                 variantAttributeValueRepository.findAllWithValuesByVariantIdIn(List.of(variantId));
-        return VariantResponse.from(variant, options);
+        return variantMapper.toResponse(variant, options);
     }
 
     @Transactional
@@ -114,7 +115,7 @@ public class VariantService {
         variant = productVariantRepository.saveAndFlush(variant);
         List<VariantAttributeValue> options =
                 variantAttributeValueRepository.findAllWithValuesByVariantIdIn(List.of(variantId));
-        return VariantResponse.from(variant, options);
+        return variantMapper.toResponse(variant, options);
     }
 
     @Transactional

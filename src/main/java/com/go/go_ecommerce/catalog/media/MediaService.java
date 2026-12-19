@@ -23,15 +23,14 @@ public class MediaService {
     private final ProductRepository productRepository;
     private final ProductVariantRepository productVariantRepository;
     private final ProductMediaRepository productMediaRepository;
+    private final MediaMapper mediaMapper;
 
     @Transactional(readOnly = true)
     public List<MediaResponse> listMedia(Long productId) {
         if (!productRepository.existsById(productId)) {
             throw new ResourceNotFoundException("Product", productId);
         }
-        return productMediaRepository.findAllByProductIdOrderByPositionAscIdAsc(productId).stream()
-                .map(MediaResponse::from)
-                .toList();
+        return mediaMapper.toResponses(productMediaRepository.findAllByProductIdOrderByPositionAscIdAsc(productId));
     }
 
     @Transactional
@@ -47,7 +46,7 @@ public class MediaService {
                 request.url().trim(),
                 CatalogConstraints.trimToNull(request.altText()),
                 request.position());
-        return MediaResponse.from(productMediaRepository.saveAndFlush(media));
+        return mediaMapper.toResponse(productMediaRepository.saveAndFlush(media));
     }
 
     @Transactional
@@ -61,7 +60,7 @@ public class MediaService {
         media.setUrl(request.url().trim());
         media.setAltText(CatalogConstraints.trimToNull(request.altText()));
         media.setPosition(request.position() != null ? request.position() : 0);
-        return MediaResponse.from(productMediaRepository.saveAndFlush(media));
+        return mediaMapper.toResponse(productMediaRepository.saveAndFlush(media));
     }
 
     @Transactional

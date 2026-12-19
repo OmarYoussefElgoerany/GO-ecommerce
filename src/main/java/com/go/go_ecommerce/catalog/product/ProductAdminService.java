@@ -52,6 +52,7 @@ public class ProductAdminService {
     private final ProductCategoryRepository productCategoryRepository;
     private final ProductVariantRepository productVariantRepository;
     private final ProductDetailLoader productDetailLoader;
+    private final ProductMapper productMapper;
     private final Clock clock;
 
     @Transactional(readOnly = true)
@@ -82,13 +83,13 @@ public class ProductAdminService {
             spec = spec.and((root, query, cb) -> cb.like(cb.lower(root.get("title")), pattern, '\\'));
         }
         return PageResponse.from(
-                productRepository.findAll(spec, validated).map(ProductAdminSummaryResponse::from));
+                productRepository.findAll(spec, validated).map(productMapper::toSummaryResponse));
     }
 
     @Transactional(readOnly = true)
     public ProductAdminDetailResponse getProduct(Long productId) {
         Product product = findProductWithTaxCategory(productId);
-        return ProductAdminDetailResponse.from(productDetailLoader.load(product, true));
+        return productMapper.toDetailResponse(productDetailLoader.load(product, true));
     }
 
     @Transactional
@@ -124,7 +125,7 @@ public class ProductAdminService {
             productCategoryRepository.flush();
         }
 
-        return ProductAdminDetailResponse.from(productDetailLoader.load(product, true));
+        return productMapper.toDetailResponse(productDetailLoader.load(product, true));
     }
 
     @Transactional
@@ -144,7 +145,7 @@ public class ProductAdminService {
         product.setSpecs(request.specs());
 
         product = productRepository.saveAndFlush(product);
-        return ProductAdminDetailResponse.from(productDetailLoader.load(product, true));
+        return productMapper.toDetailResponse(productDetailLoader.load(product, true));
     }
 
     @Transactional
@@ -155,7 +156,7 @@ public class ProductAdminService {
         }
         product.publish(clock.instant());
         product = productRepository.saveAndFlush(product);
-        return ProductAdminDetailResponse.from(productDetailLoader.load(product, true));
+        return productMapper.toDetailResponse(productDetailLoader.load(product, true));
     }
 
     @Transactional
@@ -163,7 +164,7 @@ public class ProductAdminService {
         Product product = findProductWithTaxCategory(productId);
         product.archive();
         product = productRepository.saveAndFlush(product);
-        return ProductAdminDetailResponse.from(productDetailLoader.load(product, true));
+        return productMapper.toDetailResponse(productDetailLoader.load(product, true));
     }
 
     @Transactional
@@ -194,9 +195,8 @@ public class ProductAdminService {
             productCategoryRepository.flush();
         }
 
-        return productCategoryRepository.findAllWithCategoryByProductId(productId).stream()
-                .map(CategoryAssignmentDto::from)
-                .toList();
+        return productMapper.toCategoryAssignmentDtos(
+                productCategoryRepository.findAllWithCategoryByProductId(productId));
     }
 
     private Product findProductWithTaxCategory(Long productId) {
