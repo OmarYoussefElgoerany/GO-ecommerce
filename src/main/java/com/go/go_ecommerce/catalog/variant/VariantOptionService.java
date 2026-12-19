@@ -38,13 +38,13 @@ public class VariantOptionService {
     private final AttributeValueRepository attributeValueRepository;
     private final VariantAttributeValueRepository variantAttributeValueRepository;
     private final EntityManager entityManager;
+    private final VariantMapper variantMapper;
 
     @Transactional(readOnly = true)
     public List<VariantOptionResponse> listOptions(Long productId, Long variantId) {
         findVariant(productId, variantId);
-        return variantAttributeValueRepository.findAllWithValuesByVariantIdIn(List.of(variantId)).stream()
-                .map(VariantOptionResponse::from)
-                .toList();
+        return variantMapper.toOptionResponses(
+                variantAttributeValueRepository.findAllWithValuesByVariantIdIn(List.of(variantId)));
     }
 
     @Transactional
@@ -111,7 +111,7 @@ public class VariantOptionService {
         enforceUniqueSignatureAndRefresh(variant);
         List<VariantAttributeValue> reloaded =
                 variantAttributeValueRepository.findAllWithValuesByVariantIdIn(List.of(variantId));
-        return VariantResponse.from(variant, reloaded);
+        return variantMapper.toResponse(variant, reloaded);
     }
 
     @Transactional
@@ -127,7 +127,7 @@ public class VariantOptionService {
         enforceUniqueSignatureAndRefresh(variant);
         List<VariantAttributeValue> reloaded =
                 variantAttributeValueRepository.findAllWithValuesByVariantIdIn(List.of(variantId));
-        return VariantResponse.from(variant, reloaded);
+        return variantMapper.toResponse(variant, reloaded);
     }
 
     /**

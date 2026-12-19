@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 
 import com.go.go_ecommerce.catalog.entity.Product;
 import com.go.go_ecommerce.catalog.entity.ProductStatus;
+import com.go.go_ecommerce.catalog.media.MediaMapper;
 import com.go.go_ecommerce.catalog.product.ProductDetailLoader.LoadedProductGraph;
 import com.go.go_ecommerce.catalog.product.dto.ProductAdminDetailResponse;
 import com.go.go_ecommerce.catalog.repository.CategoryRepository;
@@ -25,6 +26,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mapstruct.factory.Mappers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -56,6 +58,7 @@ class ProductAdminServiceTest {
     @BeforeEach
     void setUp() {
         Clock fixedClock = Clock.fixed(fixedNow, ZoneOffset.UTC);
+        ProductMapper productMapper = new ProductMapperImpl(Mappers.getMapper(MediaMapper.class));
         productAdminService = new ProductAdminService(
                 productRepository,
                 taxCategoryRepository,
@@ -63,6 +66,7 @@ class ProductAdminServiceTest {
                 productCategoryRepository,
                 productVariantRepository,
                 productDetailLoader,
+                productMapper,
                 fixedClock);
     }
 

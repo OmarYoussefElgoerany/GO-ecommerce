@@ -16,7 +16,6 @@ import com.go.go_ecommerce.catalog.repository.ProductSearchRepository.SearchResu
 import com.go.go_ecommerce.catalog.repository.ProductSearchRepository.ThumbnailRow;
 import com.go.go_ecommerce.catalog.storefront.dto.ProductDetailResponse;
 import com.go.go_ecommerce.catalog.storefront.dto.ProductSummaryResponse;
-import com.go.go_ecommerce.catalog.storefront.dto.ProductSummaryResponse.CategoryRef;
 import com.go.go_ecommerce.shared.dto.PageResponse;
 import com.go.go_ecommerce.shared.exception.ResourceNotFoundException;
 import java.util.List;
@@ -36,6 +35,7 @@ public class StorefrontQueryService {
     private final ProductCategoryRepository productCategoryRepository;
     private final ProductSearchRepository productSearchRepository;
     private final ProductDetailLoader productDetailLoader;
+    private final StorefrontMapper storefrontMapper;
 
     @Transactional(readOnly = true)
     public PageResponse<ProductSummaryResponse> listProducts(ProductSearchCriteria criteria) {
@@ -77,27 +77,10 @@ public class StorefrontQueryService {
                         .collect(Collectors.groupingBy(pc -> pc.getProduct().getId()));
 
         List<ProductSummaryResponse> items = searchResult.rows().stream()
-                .map(row -> {
-                    ThumbnailRow thumb = thumbnails.get(row.id());
-                    List<CategoryRef> cats = categoriesByProduct.getOrDefault(row.id(), List.of()).stream()
-                            .map(pc -> new CategoryRef(
-                                    pc.getCategory().getSlug(),
-                                    pc.getCategory().getName()))
-                            .toList();
-                    return new ProductSummaryResponse(
-                            row.id(),
-                            row.slug(),
-                            row.title(),
-                            row.titleAr(),
-                            thumb != null ? thumb.url() : null,
-                            thumb != null ? thumb.altText() : null,
-                            row.minPriceAmount(),
-                            row.maxPriceAmount(),
-                            row.compareAtAmount(),
-                            row.currency(),
-                            cats,
-                            row.publishedAt());
-                })
+                .map(row -> storefrontMapper.toSummaryResponse(
+                        row,
+                        thumbnails.get(row.id()),
+                        categoriesByProduct.getOrDefault(row.id(), List.of())))
                 .toList();
 
         return new PageResponse<>(items, page, size, totalElements, totalPages, last);
@@ -112,7 +95,7 @@ public class StorefrontQueryService {
         if (graph.variants().isEmpty()) {
             throw new ResourceNotFoundException("Product", slug);
         }
-        return ProductDetailResponse.from(graph);
+        return storefrontMapper.toDetailResponse(graph);
     }
 
     private List<Long> resolveVisibleCategorySubtree(String categoryParam) {

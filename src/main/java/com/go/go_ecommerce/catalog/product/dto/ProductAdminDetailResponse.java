@@ -1,12 +1,8 @@
 package com.go.go_ecommerce.catalog.product.dto;
 
-import com.go.go_ecommerce.catalog.entity.Product;
-import com.go.go_ecommerce.catalog.entity.ProductCategory;
 import com.go.go_ecommerce.catalog.entity.ProductStatus;
 import com.go.go_ecommerce.catalog.media.dto.MediaResponse;
-import com.go.go_ecommerce.catalog.product.ProductDetailLoader.LoadedProductGraph;
 import com.go.go_ecommerce.catalog.variant.dto.VariantResponse;
-import com.go.go_ecommerce.pricing.entity.TaxCategory;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -36,52 +32,7 @@ public record ProductAdminDetailResponse(
         media = media == null ? List.of() : List.copyOf(media);
     }
 
-    public record TaxCategoryDto(Long id, String code, String name) {
-        public static TaxCategoryDto from(TaxCategory tc) {
-            return new TaxCategoryDto(tc.getId(), tc.getCode(), tc.getName());
-        }
-    }
+    public record TaxCategoryDto(Long id, String code, String name) {}
 
-    public record CategoryAssignmentDto(Long id, String slug, String name, int position, boolean active) {
-        public static CategoryAssignmentDto from(ProductCategory pc) {
-            return new CategoryAssignmentDto(
-                    pc.getCategory().getId(),
-                    pc.getCategory().getSlug(),
-                    pc.getCategory().getName(),
-                    pc.getPosition(),
-                    pc.getCategory().isActive());
-        }
-    }
-
-    public static ProductAdminDetailResponse from(LoadedProductGraph graph) {
-        Product p = graph.product();
-        List<CategoryAssignmentDto> categories = graph.categories().stream()
-                .map(CategoryAssignmentDto::from)
-                .toList();
-        List<ProductAxisResponse> attributes = graph.attributes().stream()
-                .map(ProductAxisResponse::from)
-                .toList();
-        List<VariantResponse> variants = graph.variants().stream()
-                .map(v -> VariantResponse.from(v, graph.variantOptions().get(v.getId())))
-                .toList();
-        List<MediaResponse> media = graph.media().stream()
-                .map(MediaResponse::from)
-                .toList();
-        return new ProductAdminDetailResponse(
-                p.getId(),
-                p.getSlug(),
-                p.getTitle(),
-                p.getTitleAr(),
-                p.getDescription(),
-                p.getStatus(),
-                p.getSpecs(),
-                TaxCategoryDto.from(p.getTaxCategory()),
-                p.getPublishedAt(),
-                p.getCreatedAt(),
-                p.getUpdatedAt(),
-                categories,
-                attributes,
-                variants,
-                media);
-    }
+    public record CategoryAssignmentDto(Long id, String slug, String name, int position, boolean active) {}
 }
